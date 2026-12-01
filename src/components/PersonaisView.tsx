@@ -45,6 +45,19 @@ export function formatPhone(phone: string) {
   return phone;
 }
 
+/** Formata o número enquanto digita: (43) 99821-3344 (remove 55/0 inicial e limita a 11 dígitos). */
+function formatPhoneInput(raw: string): string {
+  let d = raw.replace(/\D/g, '');
+  if ((d.length === 12 || d.length === 13) && d.startsWith('55')) d = d.slice(2);
+  else if (d.length === 12 && d.startsWith('0')) d = d.slice(1);
+  d = d.slice(0, 11);
+  if (d.length === 0) return '';
+  if (d.length <= 2) return `(${d}`;
+  if (d.length <= 6) return `(${d.slice(0, 2)}) ${d.slice(2)}`;
+  if (d.length <= 10) return `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`;
+  return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`;
+}
+
 /** Valida e normaliza: só dígitos; aceita 10/11 dígitos (com DDD) ou 12/13 começando com 55. */
 function normalizePhone(raw: string): { phone?: string; error?: string } {
   let d = raw.replace(/\D/g, '');
@@ -711,7 +724,7 @@ const AddPersonalSheet: React.FC<{
                 autoComplete="tel"
                 value={phone}
                 onChange={(e) => {
-                  setPhone(e.target.value);
+                  setPhone(formatPhoneInput(e.target.value));
                   if (phoneError) setPhoneError(null);
                 }}
                 // Valida ao sair do campo, não só ao salvar
