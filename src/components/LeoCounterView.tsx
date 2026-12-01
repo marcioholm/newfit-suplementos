@@ -20,7 +20,10 @@ import {
   buildWhatsAppMessage,
   parseBRL,
   toLocalDateTimeInput,
-  computeMonthStanding
+  computeMonthStanding,
+  toMonthKey,
+  getAvailableMonths,
+  formatMonthLabel
 } from '../services/webhookService';
 import { playSuccessChime } from '../services/audioService';
 import {
@@ -175,13 +178,14 @@ export const LeoCounterView: React.FC<LeoCounterViewProps> = ({
   const parsedValue = useMemo(() => parseBRL(valueStr), [valueStr]);
   const calculatedPoints = Math.round(parsedValue);
 
-  // Resumo do mês
+  const currentMonthKey = toMonthKey(new Date());
+  const [selectedStatsMonth, setSelectedStatsMonth] = useState(currentMonthKey);
+  const availableMonths = useMemo(() => getAvailableMonths(sales), [sales]);
+  const activeStatsMonth = availableMonths.includes(selectedStatsMonth) ? selectedStatsMonth : availableMonths[0];
+
+  // Resumo do mês selecionado
   const month = useMemo(() => {
-    const now = new Date();
-    const monthSales = sales.filter((s) => {
-      const d = new Date(s.timestamp);
-      return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
-    });
+    const monthSales = sales.filter((s) => toMonthKey(s.timestamp) === activeStatsMonth);
     const total = monthSales.reduce((acc, s) => acc + s.value, 0);
     return {
       total,
@@ -190,7 +194,7 @@ export const LeoCounterView: React.FC<LeoCounterViewProps> = ({
       ticket: monthSales.length ? total / monthSales.length : 0,
       monthSales
     };
-  }, [sales, settings.commissionRate]);
+  }, [sales, settings.commissionRate, activeStatsMonth]);
 
   // Posição e pontos do personal, iguais ao que será enviado no payload
   const standing = useMemo(() => {
@@ -317,7 +321,7 @@ export const LeoCounterView: React.FC<LeoCounterViewProps> = ({
     const csv = 'data:text/csv;charset=utf-8,﻿' + rows.map((r) => r.join(';')).join('\n');
     const link = document.createElement('a');
     link.setAttribute('href', encodeURI(csv));
-    const monthName = new Date().toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' }).replace(/\s+/g, '_');
+    const monthName = formatMonthLabel(activeStatsMonth).toLowerCase().replace(/\s+/g, '_');
     link.setAttribute('download', `comissoes_newfit_${monthName}.csv`);
     document.body.appendChild(link);
     link.click();
@@ -520,7 +524,28 @@ export const LeoCounterView: React.FC<LeoCounterViewProps> = ({
             </Section>
           )}
 
-          <Section title="Este mês">
+          <Section
+            title={activeStatsMonth === currentMonthKey ? 'Este mês' : formatMonthLabel(activeStatsMonth)}
+            action={
+              availableMonths.length > 1 ? (
+                <div className="relative inline-flex items-center">
+                  <select
+                    aria-label="Mês do resumo"
+                    value={activeStatsMonth}
+                    onChange={(e) => setSelectedStatsMonth(e.target.value)}
+                    className="appearance-none bg-transparent type-footnote font-semibold text-tint-text pr-5 outline-none cursor-pointer [color-scheme:dark]"
+                  >
+                    {availableMonths.map((m) => (
+                      <option key={m} value={m} className="bg-[#18181b] text-white">
+                        {formatMonthLabel(m)}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronsUpDown className="w-3.5 h-3.5 text-tint-text absolute right-0 pointer-events-none" aria-hidden />
+                </div>
+              ) : undefined
+            }
+          >
             <div className="grid grid-cols-2 gap-3">
               {[
                 { label: 'Vendido', value: formatCurrencyBRL(month.total) },

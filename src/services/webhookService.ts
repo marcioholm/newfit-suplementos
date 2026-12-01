@@ -64,6 +64,33 @@ export function toLocalDateTimeInput(date: Date): string {
   return `${year}-${month}-${day}T${hours}:${minutes}`;
 }
 
+/** Retorna "YYYY-MM" no horário local, ou string vazia se a data for inválida. */
+export function toMonthKey(date: Date | string): string {
+  const d = typeof date === 'string' ? new Date(date) : date;
+  if (isNaN(d.getTime())) return '';
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+/** Lista ordenada (mais recente primeiro) dos meses disponíveis nas vendas + mês atual. */
+export function getAvailableMonths(sales: Sale[], now = new Date()): string[] {
+  const set = new Set<string>();
+  const current = toMonthKey(now);
+  if (current) set.add(current);
+  for (const s of sales) {
+    const key = toMonthKey(s.timestamp);
+    if (key) set.add(key);
+  }
+  return Array.from(set).sort((a, b) => b.localeCompare(a));
+}
+
+/** Formata "YYYY-MM" para "Novembro de 2026". */
+export function formatMonthLabel(monthKey: string): string {
+  const [y, m] = monthKey.split('-').map(Number);
+  if (!y || !m) return monthKey;
+  const label = new Date(y, m - 1, 1).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
+  return label.charAt(0).toUpperCase() + label.slice(1);
+}
+
 /**
  * Calcula a posição no ranking e pontos acumulados de um personal para o mês (horário local)
  * da data de referência, considerando apenas personais ativos.

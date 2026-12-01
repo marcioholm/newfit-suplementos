@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
-import { Loader2, RotateCw, Trophy, Tv, UserPlus, WifiOff } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ChevronsUpDown, Loader2, RotateCw, Trophy, Tv, UserPlus, WifiOff } from 'lucide-react';
 import { Personal, PodiumPrizes, Sale, PeriodFilter, LeaderboardEntry } from '../types';
-import { formatCurrencyBRL } from '../services/webhookService';
+import { formatCurrencyBRL, formatMonthLabel, getAvailableMonths, toMonthKey } from '../services/webhookService';
 import {
   Avatar,
   Button,
@@ -58,19 +58,28 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
   prizes
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
+  const [selectedMonth, setSelectedMonth] = useState(() => toMonthKey(new Date()));
+
+  const availableMonths = useMemo(() => getAvailableMonths(sales), [sales]);
+  const activeMonth = availableMonths.includes(selectedMonth) ? selectedMonth : availableMonths[0];
+  const monthIdx = availableMonths.indexOf(activeMonth);
+  const prevMonth = monthIdx >= 0 && monthIdx < availableMonths.length - 1 ? availableMonths[monthIdx + 1] : null;
+  const nextMonth = monthIdx > 0 ? availableMonths[monthIdx - 1] : null;
 
   // Vendas do período selecionado
   const filteredSales = useMemo(() => {
     const now = new Date();
     return sales.filter((s) => {
-      const saleDate = new Date(s.timestamp);
-      if (period === '7d') return (now.getTime() - saleDate.getTime()) / (1000 * 3600 * 24) <= 7;
+      if (period === '7d') {
+        const saleDate = new Date(s.timestamp);
+        return (now.getTime() - saleDate.getTime()) / (1000 * 3600 * 24) <= 7;
+      }
       if (period === 'month') {
-        return saleDate.getMonth() === now.getMonth() && saleDate.getFullYear() === now.getFullYear();
+        return toMonthKey(s.timestamp) === activeMonth;
       }
       return true;
     });
-  }, [sales, period]);
+  }, [sales, period, activeMonth]);
 
   // Pontuação de cada personal ativo
   const leaderboard: LeaderboardEntry[] = useMemo(() => {
@@ -110,7 +119,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
 
   const periodLabel =
     period === 'month'
-      ? new Date().toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })
+      ? formatMonthLabel(activeMonth)
       : period === '7d'
       ? 'Últimos 7 dias'
       : 'Desde o início';
@@ -164,13 +173,52 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
         }
       />
 
-      <SegmentedControl
-        label="Período do ranking"
-        value={period}
-        onChange={setPeriod}
-        options={PERIODS}
-        className="mb-6 sm:max-w-[340px]"
-      />
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
+        <SegmentedControl
+          label="Período do ranking"
+          value={period}
+          onChange={setPeriod}
+          options={PERIODS}
+          className="w-full sm:w-auto sm:min-w-[280px]"
+        />
+        {period === 'month' && (
+          <div className="inline-flex items-center gap-1 rounded-[10px] bg-fill/12 p-1">
+            <button
+              type="button"
+              onClick={() => prevMonth && setSelectedMonth(prevMonth)}
+              disabled={!prevMonth}
+              aria-label="Mês anterior"
+              className="pressable w-8 h-7 rounded-[7px] flex items-center justify-center text-label disabled:opacity-30 disabled:cursor-not-allowed hover:bg-surface/60"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <div className="relative flex items-center">
+              <select
+                aria-label="Selecionar mês"
+                value={activeMonth}
+                onChange={(e) => setSelectedMonth(e.target.value)}
+                className="appearance-none bg-transparent type-footnote font-semibold text-label pl-2 pr-6 py-1 outline-none cursor-pointer [color-scheme:dark]"
+              >
+                {availableMonths.map((m) => (
+                  <option key={m} value={m} className="bg-[#18181b] text-white">
+                    {formatMonthLabel(m)}
+                  </option>
+                ))}
+              </select>
+              <ChevronsUpDown className="w-3.5 h-3.5 text-label-2 absolute right-1.5 pointer-events-none" aria-hidden />
+            </div>
+            <button
+              type="button"
+              onClick={() => nextMonth && setSelectedMonth(nextMonth)}
+              disabled={!nextMonth}
+              aria-label="Próximo mês"
+              className="pressable w-8 h-7 rounded-[7px] flex items-center justify-center text-label disabled:opacity-30 disabled:cursor-not-allowed hover:bg-surface/60"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+      </div>
 
       {loading ? (
         <div className="pt-20 pb-16 flex flex-col items-center text-center text-label-2" role="status" aria-live="polite">

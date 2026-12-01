@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { motion } from 'motion/react';
 import { Loader2, RotateCw, Trophy, WifiOff, X } from 'lucide-react';
 import { Personal, Sale, PodiumPrizes } from '../types';
-import { formatCurrencyBRL } from '../services/webhookService';
+import { formatCurrencyBRL, formatMonthLabel, getAvailableMonths, toMonthKey } from '../services/webhookService';
 import { Avatar, Button, cx } from '../ui/components';
 import { spring } from '../ui/motion';
 import { NewFitLogo } from './NewFitLogo';
@@ -51,12 +51,12 @@ export const TvModeView: React.FC<TvModeViewProps> = ({
     };
   }, []);
 
+  const [selectedMonth, setSelectedMonth] = useState(() => toMonthKey(new Date()));
+  const availableMonths = useMemo(() => getAvailableMonths(sales), [sales]);
+  const activeMonth = availableMonths.includes(selectedMonth) ? selectedMonth : availableMonths[0];
+
   const leaderboard = useMemo(() => {
-    const ref = new Date();
-    const monthSales = sales.filter((s) => {
-      const d = new Date(s.timestamp);
-      return d.getMonth() === ref.getMonth() && d.getFullYear() === ref.getFullYear();
-    });
+    const monthSales = sales.filter((s) => toMonthKey(s.timestamp) === activeMonth);
     const active = personais.filter((p) => p.active);
     const map = new Map<string, { salesCount: number; totalVolume: number; points: number }>();
     active.forEach((p) => map.set(p.id, { salesCount: 0, totalVolume: 0, points: 0 }));
@@ -72,9 +72,9 @@ export const TvModeView: React.FC<TvModeViewProps> = ({
       .map((p) => ({ personal: p, ...(map.get(p.id) || { salesCount: 0, totalVolume: 0, points: 0 }) }))
       .sort((a, b) => (b.points !== a.points ? b.points - a.points : b.totalVolume - a.totalVolume))
       .map((e, i) => ({ ...e, rank: i + 1 }));
-  }, [personais, sales]);
+  }, [personais, sales, activeMonth]);
 
-  const monthLabel = new Date().toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
+  const monthLabel = formatMonthLabel(activeMonth);
   const podium = [leaderboard[1], leaderboard[0], leaderboard[2]];
 
   return createPortal(
@@ -99,7 +99,21 @@ export const TvModeView: React.FC<TvModeViewProps> = ({
             </p>
           </div>
         </div>
-        <div className="flex items-start gap-4">
+        <div className="flex items-center gap-4">
+          {availableMonths.length > 1 && (
+            <select
+              aria-label="Selecionar mês na TV"
+              value={activeMonth}
+              onChange={(e) => setSelectedMonth(e.target.value)}
+              className="rounded-full bg-white/10 text-white/80 hover:text-white px-3.5 py-1.5 text-[clamp(0.8rem,1vw,1rem)] font-semibold outline-none cursor-pointer [color-scheme:dark]"
+            >
+              {availableMonths.map((m) => (
+                <option key={m} value={m} className="bg-[#18181b] text-white">
+                  {formatMonthLabel(m)}
+                </option>
+              ))}
+            </select>
+          )}
           <TvClock />
           <button
             type="button"

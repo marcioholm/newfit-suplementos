@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Copy, Loader2, RotateCw, Share, Store, UserRound, WifiOff } from 'lucide-react';
 import { Personal, Sale, PeriodFilter, PodiumPrizes } from '../types';
-import { formatCurrencyBRL, computeMonthStanding } from '../services/webhookService';
+import { formatCurrencyBRL, computeMonthStanding, toMonthKey, getAvailableMonths, formatMonthLabel } from '../services/webhookService';
 import { referralText, portalUrl, shareOrCopy } from '../services/referral';
 import { LeaderboardView } from './LeaderboardView';
 import { NewFitLogo } from './NewFitLogo';
@@ -51,8 +51,12 @@ export const PersonalPortalView: React.FC<PersonalPortalViewProps> = ({
 
   const [tab, setTab] = useState<PortalTab>(codeMatch ? 'meu-espaco' : 'ranking');
   const [period, setPeriod] = useState<PeriodFilter>('month');
+  const [selectedMonth, setSelectedMonth] = useState(() => toMonthKey(new Date()));
   const [personalId, setPersonalId] = useState<string>(codeMatch?.id ?? active[0]?.id ?? '');
   const personal = active.find((p) => p.id === personalId) || active[0] || null;
+
+  const availableMonths = useMemo(() => getAvailableMonths(sales), [sales]);
+  const activeMonth = availableMonths.includes(selectedMonth) ? selectedMonth : availableMonths[0];
 
   // Os dados chegam da planilha depois da primeira renderização: aplica o cupom do link quando chegarem
   useEffect(() => {
@@ -64,13 +68,11 @@ export const PersonalPortalView: React.FC<PersonalPortalViewProps> = ({
 
   const mine = useMemo(() => {
     if (!personal) return null;
-    const now = new Date();
+    const [y, m] = activeMonth.split('-').map(Number);
+    const refDate = new Date(y, (m || 1) - 1, 15);
     const all = sales.filter((s) => s.personalId === personal.id);
-    const month = all.filter((s) => {
-      const d = new Date(s.timestamp);
-      return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
-    });
-    const standing = computeMonthStanding(sales, personais, personal.id, now);
+    const month = all.filter((s) => toMonthKey(s.timestamp) === activeMonth);
+    const standing = computeMonthStanding(sales, personais, personal.id, refDate);
     return {
       rank: standing.rank,
       points: standing.monthPoints,
@@ -78,7 +80,7 @@ export const PersonalPortalView: React.FC<PersonalPortalViewProps> = ({
       volume: month.reduce((acc, s) => acc + s.value, 0),
       history: [...all].sort((a, b) => b.timestamp.localeCompare(a.timestamp))
     };
-  }, [personal, sales, personais]);
+  }, [personal, sales, personais, activeMonth]);
 
   const copy = async (text: string, what: string) => {
     try {
@@ -161,7 +163,26 @@ export const PersonalPortalView: React.FC<PersonalPortalViewProps> = ({
                 <div>
                   <ScreenHeader
                     title="Meu espaço"
-                    subtitle={new Date().toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' }).replace(/^./, (c) => c.toUpperCase())}
+                    subtitle={formatMonthLabel(activeMonth)}
+                    actions={
+                      availableMonths.length > 1 && (
+                        <div className="relative inline-flex items-center rounded-[10px] bg-fill/12 px-2.5 py-1.5">
+                          <select
+                            aria-label="Mês de referência"
+                            value={activeMonth}
+                            onChange={(e) => setSelectedMonth(e.target.value)}
+                            className="appearance-none bg-transparent type-footnote font-semibold text-label pr-5 outline-none cursor-pointer [color-scheme:dark]"
+                          >
+                            {availableMonths.map((m) => (
+                              <option key={m} value={m} className="bg-[#18181b] text-white">
+                                {formatMonthLabel(m)}
+                              </option>
+                            ))}
+                          </select>
+                          <ChevronsUpDown className="w-3.5 h-3.5 text-label-2 absolute right-2 pointer-events-none" aria-hidden />
+                        </div>
+                      )
+                    }
                   />
 
                   <Section>
