@@ -343,13 +343,16 @@ export function App() {
       payload
     });
 
-    setSales((prev) =>
-      prev.map((s) =>
-        s.id === sale.id
-          ? { ...s, webhookStatus: res.success ? 'success' : 'failed', webhookResponse: res.statusText }
-          : s
-      )
-    );
+    setSales((prev) => {
+      const exists = prev.some((s) => s.id === sale.id);
+      const nextStatus = res.success ? ('success' as const) : ('failed' as const);
+      if (exists) {
+        return prev.map((s) =>
+          s.id === sale.id ? { ...s, webhookStatus: nextStatus, webhookResponse: res.statusText } : s
+        );
+      }
+      return [{ ...sale, webhookStatus: nextStatus, webhookResponse: res.statusText }, ...prev];
+    });
 
     if (res.success) {
       toast.show({ kind: 'success', title: 'Venda reenviada', message: `${personal.firstName} será avisado pelo WhatsApp.` });
@@ -521,6 +524,27 @@ export function App() {
   const rankingSales = (remoteDadosUrl ? (remote.data?.sales ?? []) : sales).filter(
     (s) => !deletedPersonalIds.includes(s.personalId)
   );
+  // Junta vendas com falha neste aparelho e falhas de WhatsApp vindas da planilha
+  const failedSales = useMemo(() => {
+    const byId = new Map<string, Sale>();
+    for (const s of remote.data?.sales ?? []) {
+      if (s.webhookStatus === 'failed' && !deletedPersonalIds.includes(s.personalId)) {
+        byId.set(s.id, s);
+      }
+    }
+    for (const s of sales) {
+      if (s.webhookStatus === 'failed') {
+        byId.set(s.id, s);
+      } else if (s.webhookStatus === 'success') {
+        // Se foi reenviada com sucesso localmente e o remote ainda não atualizou, confia no local se mais recente
+        const remoteItem = byId.get(s.id);
+        if (remoteItem && !s.webhookResponse?.startsWith('falhou')) {
+          // Mantém falha remota apenas se veio da planilha após 200 OK do n8n
+        }
+      }
+    }
+    return Array.from(byId.values()).sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+  }, [sales, remote.data?.sales, deletedPersonalIds]);
   const activePrizes: PodiumPrizes =
     Date.now() - recentlyEditedPrizesAtRef.current < 60000
       ? (settings.prizes ?? { first: '', second: '', third: '', fourth: '', fifth: '' })
@@ -577,6 +601,28 @@ export function App() {
       return changed ? merged : prev;
     });
   }, [remote.data, deletedPersonalIds]);
+
+  // Atualiza no aparelho o status de falha de WhatsApp vindo da planilha (caso o webhook tenha respondido 200 antes de falhar no Evolution)
+  useEffect(() => {
+    const remoteSales = remote.data?.sales;
+    if (!remoteSales || remoteSales.length === 0) return;
+    const remoteFailedById = new Map(
+      remoteSales.filter((s) => s.webhookStatus === 'failed').map((s) => [s.id, s])
+    );
+    if (remoteFailedById.size === 0) return;
+    setSales((prev) => {
+      let changed = false;
+      const next = prev.map((local) => {
+        const rf = remoteFailedById.get(local.id);
+        if (rf && (local.webhookStatus !== 'failed' || local.webhookResponse !== rf.webhookResponse)) {
+          changed = true;
+          return { ...local, webhookStatus: 'failed' as const, webhookResponse: rf.webhookResponse };
+        }
+        return local;
+      });
+      return changed ? next : prev;
+    });
+  }, [remote.data?.sales]);
 
   // Sincroniza prêmios, mensagem predefinida e comissão vindos da planilha para este aparelho
   useEffect(() => {
@@ -690,6 +736,7 @@ export function App() {
               <LeoCounterView
                 personais={personais}
                 sales={sales}
+                failedSales={failedSales}
                 settings={settings}
                 prizes={activePrizes}
                 onUpdatePrizes={handleUpdatePrizes}

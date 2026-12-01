@@ -45,12 +45,14 @@ export function formatPhone(phone: string) {
   return phone;
 }
 
-/** Valida e normaliza: só dígitos, 10–13; com 10/11 dígitos acrescenta 55. */
+/** Valida e normaliza: só dígitos; aceita 10/11 dígitos (com DDD) ou 12/13 começando com 55. */
 function normalizePhone(raw: string): { phone?: string; error?: string } {
   let d = raw.replace(/\D/g, '');
   if (d.length === 12 && d.startsWith('0')) d = d.slice(1);
-  if (d.length < 10 || d.length > 13) return { error: 'Digite o WhatsApp com DDD, ex.: (43) 99821-3344' };
   if (d.length === 10 || d.length === 11) d = '55' + d;
+  if (!/^55\d{10,11}$/.test(d)) {
+    return { error: 'Confira o WhatsApp com DDD (10 ou 11 dígitos), ex.: (15) 99702-2007' };
+  }
   return { phone: d };
 }
 

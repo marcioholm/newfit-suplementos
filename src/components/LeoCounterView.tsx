@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Calendar,
   ChevronsUpDown,
   Download,
@@ -49,6 +50,7 @@ import { haptic } from '../ui/motion';
 interface LeoCounterViewProps {
   personais: Personal[];
   sales: Sale[];
+  failedSales?: Sale[];
   settings: AppSettings;
   prizes?: PodiumPrizes;
   onUpdatePrizes: (prizes: PodiumPrizes) => void;
@@ -98,9 +100,19 @@ function buildSaleDate(day: string, time: string): Date {
   return isNaN(d.getTime()) ? new Date() : d;
 }
 
+function describeFailure(raw?: string): string {
+  if (!raw) return 'Não foi possível enviar para a planilha/WhatsApp.';
+  const lower = raw.toLowerCase();
+  if (lower.includes('400') || lower.includes('jid') || lower.includes('exists')) {
+    return 'Número de WhatsApp inválido ou sem WhatsApp. Corrija o telefone na aba Personais e reenvie.';
+  }
+  return raw;
+}
+
 export const LeoCounterView: React.FC<LeoCounterViewProps> = ({
   personais,
   sales,
+  failedSales,
   settings,
   prizes,
   onUpdatePrizes,
@@ -421,10 +433,67 @@ export const LeoCounterView: React.FC<LeoCounterViewProps> = ({
   }
 
   const canSubmit = !!selectedPersonal && parsedValue > 0;
+  const failedAlerts = failedSales ?? sales.filter((s) => s.webhookStatus === 'failed');
 
   return (
     <div>
       <ScreenHeader title="Balcão" subtitle="Venda indicada por personal" actions={headerActions} />
+
+      {failedAlerts.length > 0 && (
+        <div
+          role="alert"
+          className="mb-6 rounded-card bg-red-fill/12 border border-red-fill/30 p-4 space-y-3"
+        >
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="w-5 h-5 text-red shrink-0 mt-0.5" aria-hidden />
+            <div className="flex-1 min-w-0">
+              <p className="type-headline text-red">
+                {failedAlerts.length === 1
+                  ? '1 lançamento não foi enviado'
+                  : `${failedAlerts.length} lançamentos não foram enviados`}
+              </p>
+              <p className="type-footnote text-label-2 mt-0.5">
+                Verifique o motivo abaixo. Se for número errado, corrija o telefone em Personais e clique em Reenviar.
+              </p>
+            </div>
+            {onNavigateToPersonais && (
+              <Button size="sm" variant="gray" onClick={onNavigateToPersonais} className="shrink-0">
+                Personais
+              </Button>
+            )}
+          </div>
+          <div className="space-y-2">
+            {failedAlerts.slice(0, 5).map((sale) => (
+              <div
+                key={sale.id}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] bg-surface/80 px-3 py-2.5"
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="type-subhead font-semibold text-label truncate">
+                    {sale.personalName || 'Personal'} · {formatCurrencyBRL(sale.value)}{' '}
+                    <span className="font-normal text-label-2">({formatWhen(sale.timestamp)})</span>
+                  </p>
+                  <p className="type-footnote text-red truncate">{describeFailure(sale.webhookResponse)}</p>
+                </div>
+                <Button
+                  size="sm"
+                  variant="tinted"
+                  loading={resendingId === sale.id}
+                  icon={<RotateCw className="w-3.5 h-3.5" />}
+                  onClick={() => handleResend(sale)}
+                >
+                  Reenviar
+                </Button>
+              </div>
+            ))}
+            {failedAlerts.length > 5 && (
+              <p className="type-caption text-label-2 px-1">
+                E mais {failedAlerts.length - 5} lançamento(s) com falha.
+              </p>
+            )}
+          </div>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-x-8 items-start">
         {/* Formulário */}

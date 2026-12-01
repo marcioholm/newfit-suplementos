@@ -155,17 +155,22 @@ function parsePublicData(json: any): PublicData {
     }));
   const sales: Sale[] = (Array.isArray(json?.sales) ? json.sales : [])
     .filter((s: any) => s && s.id && s.personalId && s.timestamp)
-    .map((s: any) => ({
-      id: String(s.id),
-      personalId: String(s.personalId),
-      personalName: String(s.personalName || ''),
-      clientName: '',
-      value: Number(s.value) || 0,
-      pointsAdded: Math.round(Number(s.pointsAdded) || 0),
-      notes: String(s.notes || ''),
-      timestamp: String(s.timestamp),
-      webhookStatus: 'success' as const
-    }));
+    .map((s: any) => {
+      const waStatus = String(s.whatsappStatus ?? s.statusWhatsapp ?? '').trim();
+      const failed = waStatus.toLowerCase().startsWith('falhou');
+      return {
+        id: String(s.id),
+        personalId: String(s.personalId),
+        personalName: String(s.personalName || ''),
+        clientName: '',
+        value: Number(s.value) || 0,
+        pointsAdded: Math.round(Number(s.pointsAdded) || 0),
+        notes: String(s.notes || ''),
+        timestamp: String(s.timestamp),
+        webhookStatus: failed ? ('failed' as const) : ('success' as const),
+        webhookResponse: failed ? waStatus : undefined
+      };
+    });
   const rawPrizes = json?.prizes ?? json?.settings?.prizes;
   const hasRemotePrizes =
     (rawPrizes && typeof rawPrizes === 'object') ||
