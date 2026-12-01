@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Calendar,
   ChevronsUpDown,
   Download,
   Loader2,
@@ -37,7 +38,8 @@ import {
   Row,
   ScreenHeader,
   Section,
-  StatusBadge
+  StatusBadge,
+  cx
 } from '../ui/components';
 import { Sheet } from '../ui/Sheet';
 import { ConfirmSheet } from '../ui/ConfirmSheet';
@@ -83,6 +85,19 @@ const formatWhen = (iso: string) => {
   return sameDay ? time : `${d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })} ${time}`;
 };
 
+const localDayStr = (d = new Date()) => toLocalDateTimeInput(d).slice(0, 10);
+const localTimeStr = (d = new Date()) => toLocalDateTimeInput(d).slice(11, 16);
+
+function buildSaleDate(day: string, time: string): Date {
+  const dm = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+  if (!dm) return new Date();
+  const tm = /^(\d{2}):(\d{2})$/.exec(time);
+  const hh = tm ? Number(tm[1]) : 12;
+  const mm = tm ? Number(tm[2]) : 0;
+  const d = new Date(Number(dm[1]), Number(dm[2]) - 1, Number(dm[3]), hh, mm, 0, 0);
+  return isNaN(d.getTime()) ? new Date() : d;
+}
+
 export const LeoCounterView: React.FC<LeoCounterViewProps> = ({
   personais,
   sales,
@@ -111,7 +126,9 @@ export const LeoCounterView: React.FC<LeoCounterViewProps> = ({
   const [clientName, setClientName] = useState('');
   const [valueStr, setValueStr] = useState('');
   const [notes, setNotes] = useState('');
-  const [dateStr, setDateStr] = useState(() => toLocalDateTimeInput(new Date()));
+  const [saleDay, setSaleDay] = useState(() => localDayStr());
+  const [saleTime, setSaleTime] = useState(() => localTimeStr());
+  const dateInputRef = useRef<HTMLInputElement>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(true);
 
@@ -196,11 +213,41 @@ export const LeoCounterView: React.FC<LeoCounterViewProps> = ({
     };
   }, [sales, settings.commissionRate, activeStatsMonth]);
 
+  const saleDateObj = useMemo(() => buildSaleDate(saleDay, saleTime), [saleDay, saleTime]);
+  const todayDay = localDayStr();
+  const yesterdayDay = useMemo(() => {
+    const d = new Date();
+    d.setDate(d.getDate() - 1);
+    return localDayStr(d);
+  }, [todayDay]);
+  const isRetroactiveDay = saleDay !== todayDay;
+
+  const setQuickDay = (offsetDays: number) => {
+    const d = new Date();
+    d.setDate(d.getDate() + offsetDays);
+    setSaleDay(localDayStr(d));
+    if (offsetDays === 0) setSaleTime(localTimeStr(new Date()));
+  };
+
+  const openDatePicker = () => {
+    const el = dateInputRef.current as (HTMLInputElement & { showPicker?: () => void }) | null;
+    if (el?.showPicker) {
+      try {
+        el.showPicker();
+        return;
+      } catch {
+        /* fallback abaixo */
+      }
+    }
+    el?.focus();
+    el?.click();
+  };
+
   // Posição e pontos do personal, iguais ao que será enviado no payload
   const standing = useMemo(() => {
     if (!selectedPersonal) return { rank: 1, points: 0 };
     if (calculatedPoints <= 0) {
-      const s = computeMonthStanding(sales, personais, selectedPersonal.id, dateStr);
+      const s = computeMonthStanding(sales, personais, selectedPersonal.id, saleDateObj);
       return { rank: s.rank, points: s.monthPoints };
     }
     const virtualSale: Sale = {
@@ -211,12 +258,12 @@ export const LeoCounterView: React.FC<LeoCounterViewProps> = ({
       value: parsedValue,
       pointsAdded: calculatedPoints,
       notes: notes.trim(),
-      timestamp: new Date(dateStr).toISOString(),
+      timestamp: saleDateObj.toISOString(),
       webhookStatus: 'pending'
     };
-    const s = computeMonthStanding([virtualSale, ...sales], personais, selectedPersonal.id, dateStr);
+    const s = computeMonthStanding([virtualSale, ...sales], personais, selectedPersonal.id, saleDateObj);
     return { rank: s.rank, points: s.monthPoints };
-  }, [sales, personais, selectedPersonal, calculatedPoints, parsedValue, clientName, notes, dateStr]);
+  }, [sales, personais, selectedPersonal, calculatedPoints, parsedValue, clientName, notes, saleDateObj]);
 
   const messagePreview = useMemo(() => {
     if (!selectedPersonal) return '';
@@ -250,13 +297,15 @@ export const LeoCounterView: React.FC<LeoCounterViewProps> = ({
         clientName: clientName.trim() || 'Cliente Balcão',
         value,
         notes: notes.trim() || 'Suplementos New Fit',
-        timestamp: new Date(dateStr).toISOString()
+        timestamp: saleDateObj.toISOString()
       });
 
+      const now = new Date();
       setClientName('');
       setValueStr('');
       setNotes('');
-      setDateStr(toLocalDateTimeInput(new Date()));
+      setSaleDay(localDayStr(now));
+      setSaleTime(localTimeStr(now));
 
       if (result.success) {
         // Som, vibração e aviso no mesmo instante
@@ -451,14 +500,72 @@ export const LeoCounterView: React.FC<LeoCounterViewProps> = ({
                 </div>
               </FieldRow>
 
-              <FieldRow label="Data" htmlFor="sale-date">
-                <BareInput
-                  id="sale-date"
-                  type="datetime-local"
-                  value={dateStr}
-                  onChange={(e) => setDateStr(e.target.value)}
-                  className="tabular-nums"
-                />
+              <FieldRow
+                label="Data"
+                htmlFor="sale-date"
+                align="start"
+                hint={
+                  isRetroactiveDay
+                    ? `Será lançada em ${saleDateObj.toLocaleDateString('pt-BR')} (${formatMonthLabel(toMonthKey(saleDateObj))})`
+                    : undefined
+                }
+              >
+                <div className="flex items-center gap-2">
+                  <BareInput
+                    ref={dateInputRef}
+                    id="sale-date"
+                    type="date"
+                    value={saleDay}
+                    onChange={(e) => e.target.value && setSaleDay(e.target.value)}
+                    className="tabular-nums flex-1 min-w-0 !pt-0 [color-scheme:dark]"
+                    required
+                  />
+                  <BareInput
+                    id="sale-time"
+                    aria-label="Horário da venda"
+                    type="time"
+                    value={saleTime}
+                    onChange={(e) => e.target.value && setSaleTime(e.target.value)}
+                    className="tabular-nums w-[88px] shrink-0 !pt-0 text-label-2 [color-scheme:dark]"
+                  />
+                  <button
+                    type="button"
+                    onClick={openDatePicker}
+                    aria-label="Abrir calendário"
+                    className="pressable shrink-0 w-8 h-8 -mt-1 rounded-full bg-tint/15 text-tint-text flex items-center justify-center"
+                  >
+                    <Calendar className="w-4 h-4" aria-hidden />
+                  </button>
+                </div>
+                <div className="flex flex-wrap gap-1.5 pb-2.5 pt-0.5" aria-label="Atalhos de data">
+                  <button
+                    type="button"
+                    onClick={() => setQuickDay(0)}
+                    className={cx(
+                      'pressable h-7 px-2.5 rounded-full type-footnote font-medium',
+                      saleDay === todayDay ? 'bg-tint text-on-tint' : 'bg-fill/12 text-label'
+                    )}
+                  >
+                    Hoje
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setQuickDay(-1)}
+                    className={cx(
+                      'pressable h-7 px-2.5 rounded-full type-footnote font-medium',
+                      saleDay === yesterdayDay ? 'bg-tint text-on-tint' : 'bg-fill/12 text-label'
+                    )}
+                  >
+                    Ontem
+                  </button>
+                  <button
+                    type="button"
+                    onClick={openDatePicker}
+                    className="pressable h-7 px-2.5 rounded-full bg-fill/12 text-label type-footnote font-medium"
+                  >
+                    Outro dia…
+                  </button>
+                </div>
               </FieldRow>
 
               <FieldRow label="Produtos" htmlFor="sale-notes" align="start">
