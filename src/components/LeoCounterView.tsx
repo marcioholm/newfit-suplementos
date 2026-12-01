@@ -103,7 +103,10 @@ function buildSaleDate(day: string, time: string): Date {
 function describeFailure(raw?: string): string {
   if (!raw) return 'Não foi possível enviar para a planilha/WhatsApp.';
   const lower = raw.toLowerCase();
-  if (lower.includes('400') || lower.includes('jid') || lower.includes('exists')) {
+  if (lower.includes('text is required')) {
+    return 'Mensagem do WhatsApp vazia. Verifique o modelo em Automação e clique em Reenviar.';
+  }
+  if (lower.includes('jid') || lower.includes('exists')) {
     return 'Número de WhatsApp inválido ou sem WhatsApp. Corrija o telefone na aba Personais e reenvie.';
   }
   return raw;
