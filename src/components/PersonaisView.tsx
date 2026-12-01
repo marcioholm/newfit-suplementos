@@ -903,7 +903,7 @@ const EditPersonalSheet: React.FC<{
                   autoComplete="tel"
                   value={phone}
                   onChange={(e) => {
-                    setPhone(e.target.value);
+                    setPhone(formatPhoneInput(e.target.value));
                     if (phoneError) setPhoneError(null);
                   }}
                   onBlur={() => phone.trim() && setPhoneError(normalizePhone(phone).error ?? null)}
