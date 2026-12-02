@@ -47,19 +47,18 @@ function toPayload(p: Personal) {
   };
 }
 
-export async function syncPersonais(
+async function postSync(
   url: string,
-  personais: Personal[]
+  body: Record<string, unknown>
 ): Promise<{ success: boolean; statusText: string }> {
   if (!url) return { success: false, statusText: 'Webhook do n8n não configurado' };
-  if (personais.length === 0) return { success: true, statusText: 'Nada para enviar' };
   try {
     const controller = new AbortController();
     const t = setTimeout(() => controller.abort(), 10000);
     const res = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ event: 'personais_sync', personais: personais.map(toPayload) }),
+      body: JSON.stringify(body),
       signal: controller.signal
     });
     clearTimeout(t);
@@ -71,27 +70,42 @@ export async function syncPersonais(
   }
 }
 
-export async function deletePersonalSync(
+export async function syncPersonais(
   url: string,
-  personalId: string
+  personais: Personal[]
 ): Promise<{ success: boolean; statusText: string }> {
-  if (!url) return { success: false, statusText: 'Webhook do n8n não configurado' };
-  try {
-    const controller = new AbortController();
-    const t = setTimeout(() => controller.abort(), 10000);
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ event: 'personal_delete', id: personalId }),
-      signal: controller.signal
-    });
-    clearTimeout(t);
-    return res.ok
-      ? { success: true, statusText: `${res.status} OK` }
-      : { success: false, statusText: `Erro HTTP ${res.status}` };
-  } catch (e: any) {
-    return { success: false, statusText: `Falha de rede / CORS: ${e?.message || 'sem resposta'}` };
-  }
+  if (personais.length === 0) return { success: true, statusText: 'Nada para enviar' };
+  return postSync(url, { event: 'personais_sync', personais: personais.map(toPayload) });
+}
+
+export function deletePersonalSync(url: string, personalId: string) {
+  return postSync(url, { event: 'personal_delete', id: personalId });
+}
+
+export async function syncSaleUpdate(
+  url: string,
+  sale: Sale,
+  personal?: Personal
+) {
+  return postSync(url, {
+    event: 'sale_update',
+    sale: {
+      id: sale.id,
+      personalId: sale.personalId,
+      personalName: personal?.name ?? sale.personalName,
+      code: personal?.code ?? '',
+      gym: personal?.gym ?? '',
+      clientName: sale.clientName || 'Cliente Balcão',
+      value: Number(sale.value.toFixed(2)),
+      pointsAdded: sale.pointsAdded,
+      notes: sale.notes || 'Suplementos New Fit',
+      timestamp: sale.timestamp
+    }
+  });
+}
+
+export function deleteSaleSync(url: string, saleId: string) {
+  return postSync(url, { event: 'sale_delete', id: saleId });
 }
 
 export async function syncPrizes(
@@ -108,27 +122,8 @@ export interface SyncedSettingsPayload {
   storeName?: string;
 }
 
-export async function syncSettings(
-  url: string,
-  settings: SyncedSettingsPayload
-): Promise<{ success: boolean; statusText: string }> {
-  if (!url) return { success: false, statusText: 'Webhook do n8n não configurado' };
-  try {
-    const controller = new AbortController();
-    const t = setTimeout(() => controller.abort(), 10000);
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ event: 'settings_sync', ...settings }),
-      signal: controller.signal
-    });
-    clearTimeout(t);
-    return res.ok
-      ? { success: true, statusText: `${res.status} OK` }
-      : { success: false, statusText: `Erro HTTP ${res.status}` };
-  } catch (e: any) {
-    return { success: false, statusText: `Falha de rede / CORS: ${e?.message || 'sem resposta'}` };
-  }
+export function syncSettings(url: string, settings: SyncedSettingsPayload) {
+  return postSync(url, { event: 'settings_sync', ...settings });
 }
 
 export interface PublicData {

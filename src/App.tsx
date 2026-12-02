@@ -22,7 +22,16 @@ import { WebhookSettingsView } from './components/WebhookSettingsView';
 import { TvModeView } from './components/TvModeView';
 import { PinModal } from './components/PinModal';
 import { PersonalPortalView } from './components/PersonalPortalView';
-import { syncPersonais, deletePersonalSync, syncSettings, personaisSyncUrl, dadosUrl, useRemoteData } from './services/syncService';
+import {
+  syncPersonais,
+  deletePersonalSync,
+  syncSettings,
+  syncSaleUpdate,
+  deleteSaleSync,
+  personaisSyncUrl,
+  dadosUrl,
+  useRemoteData
+} from './services/syncService';
 import { 
   buildWhatsAppMessage, 
   buildWebhookPayload, 
@@ -158,6 +167,10 @@ export function App() {
     readJSON<string[]>('newfit_deleted_personais', [])
   );
 
+  const [deletedSaleIds, setDeletedSaleIds] = useState<string[]>(() =>
+    readJSON<string[]>('newfit_deleted_sales', [])
+  );
+
   // Sync with LocalStorage
   useEffect(() => {
     writeJSON('newfit_personais', personais);
@@ -178,6 +191,10 @@ export function App() {
   useEffect(() => {
     writeJSON('newfit_deleted_personais', deletedPersonalIds);
   }, [deletedPersonalIds]);
+
+  useEffect(() => {
+    writeJSON('newfit_deleted_sales', deletedSaleIds);
+  }, [deletedSaleIds]);
 
   // 2. UI NAVIGATION STATE
   const toast = useToast();
@@ -362,9 +379,45 @@ export function App() {
     }
   };
 
-  // 5. ACTION: DELETE SALE
+  const recentlyEditedSalesRef = useRef<Map<string, number>>(new Map());
+
+  // 5. ACTION: UPDATE SALE
+  const handleUpdateSale = (
+    saleId: string,
+    changes: { personalId: string; clientName: string; value: number; notes: string; timestamp: string }
+  ) => {
+    const existing =
+      sales.find((s) => s.id === saleId) ?? remote.data?.sales.find((s) => s.id === saleId);
+    if (!existing) return;
+    const personal = personais.find((p) => p.id === changes.personalId);
+    const updatedSale: Sale = {
+      ...existing,
+      personalId: changes.personalId,
+      personalName: personal?.name ?? existing.personalName,
+      clientName: changes.clientName.trim() || 'Cliente Balcão',
+      value: changes.value,
+      pointsAdded: Math.round(changes.value),
+      notes: changes.notes.trim() || 'Suplementos New Fit',
+      timestamp: changes.timestamp
+    };
+    recentlyEditedSalesRef.current.set(saleId, Date.now());
+    setSales((prev) => {
+      const idx = prev.findIndex((s) => s.id === saleId);
+      if (idx >= 0) return prev.map((s) => (s.id === saleId ? updatedSale : s));
+      return [updatedSale, ...prev];
+    });
+    syncSaleUpdate(personaisSyncUrl(settings.webhookUrl), updatedSale, personal)
+      .then((res) => {
+        if (res.success) window.setTimeout(remote.refresh, 1500);
+      })
+      .catch(() => {});
+  };
+
+  // 5b. ACTION: DELETE SALE
   const handleDeleteSale = (saleId: string) => {
     setSales((prev) => prev.filter((s) => s.id !== saleId));
+    setDeletedSaleIds((prev) => (prev.includes(saleId) ? prev : [...prev, saleId]));
+    deleteSaleSync(personaisSyncUrl(settings.webhookUrl), saleId).catch(() => {});
   };
 
   // Envia o cadastro para a planilha (portal e ranking de outros aparelhos)
@@ -521,9 +574,46 @@ export function App() {
         return p;
       });
   }, [remoteDadosUrl, remote.data?.personais, personais, deletedPersonalIds]);
-  const rankingSales = (remoteDadosUrl ? (remote.data?.sales ?? []) : sales).filter(
-    (s) => !deletedPersonalIds.includes(s.personalId)
-  );
+  const rankingSales = useMemo(() => {
+    const localById = new Map(sales.map((s) => [s.id, s]));
+    const base = remoteDadosUrl ? (remote.data?.sales ?? []) : sales;
+    const now = Date.now();
+    return base
+      .filter((s) => !deletedPersonalIds.includes(s.personalId) && !deletedSaleIds.includes(s.id))
+      .map((s) => {
+        const editedAt = recentlyEditedSalesRef.current.get(s.id) ?? 0;
+        const local = localById.get(s.id);
+        return local && now - editedAt < 60000 ? local : s;
+      });
+  }, [remoteDadosUrl, remote.data?.sales, sales, deletedPersonalIds, deletedSaleIds]);
+
+  // Lista completa para o Balcão (planilha + aparelho), preservando nome do aluno e edições recentes
+  const counterSales = useMemo(() => {
+    const byId = new Map<string, Sale>();
+    const now = Date.now();
+    for (const s of remote.data?.sales ?? []) {
+      if (!deletedPersonalIds.includes(s.personalId) && !deletedSaleIds.includes(s.id)) {
+        byId.set(s.id, s);
+      }
+    }
+    for (const s of sales) {
+      if (deletedPersonalIds.includes(s.personalId) || deletedSaleIds.includes(s.id)) continue;
+      const r = byId.get(s.id);
+      const editedAt = recentlyEditedSalesRef.current.get(s.id) ?? 0;
+      if (!r || now - editedAt < 60000) {
+        byId.set(s.id, s);
+      } else {
+        byId.set(s.id, {
+          ...r,
+          clientName: s.clientName || r.clientName,
+          webhookStatus: r.webhookStatus === 'failed' ? 'failed' : s.webhookStatus,
+          webhookResponse: r.webhookStatus === 'failed' ? r.webhookResponse : s.webhookResponse
+        });
+      }
+    }
+    return Array.from(byId.values()).sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+  }, [remote.data?.sales, sales, deletedPersonalIds, deletedSaleIds]);
+
   // Junta: (1) falhas de WhatsApp vindas da planilha, (2) falhas locais e (3) vendas locais que não apareceram na planilha
   const failedSales = useMemo(() => {
     const byId = new Map<string, Sale>();
@@ -532,12 +622,16 @@ export function App() {
     const remoteUpdatedMs = remote.data?.updatedAt ? new Date(remote.data.updatedAt).getTime() : 0;
 
     for (const s of remoteList) {
-      if (s.webhookStatus === 'failed' && !deletedPersonalIds.includes(s.personalId)) {
+      if (
+        s.webhookStatus === 'failed' &&
+        !deletedPersonalIds.includes(s.personalId) &&
+        !deletedSaleIds.includes(s.id)
+      ) {
         byId.set(s.id, s);
       }
     }
     for (const s of sales) {
-      if (deletedPersonalIds.includes(s.personalId)) continue;
+      if (deletedPersonalIds.includes(s.personalId) || deletedSaleIds.includes(s.id)) continue;
       if (s.webhookStatus === 'failed') {
         byId.set(s.id, s);
       } else if (remoteDadosUrl && remote.data && !remoteIds.has(s.id)) {
@@ -552,7 +646,7 @@ export function App() {
       }
     }
     return Array.from(byId.values()).sort((a, b) => b.timestamp.localeCompare(a.timestamp));
-  }, [sales, remote.data, remoteDadosUrl, deletedPersonalIds]);
+  }, [sales, remote.data, remoteDadosUrl, deletedPersonalIds, deletedSaleIds]);
   const activePrizes: PodiumPrizes =
     Date.now() - recentlyEditedPrizesAtRef.current < 60000
       ? (settings.prizes ?? { first: '', second: '', third: '', fourth: '', fifth: '' })
@@ -743,12 +837,13 @@ export function App() {
             {visibleTab === 'balcao' && (
               <LeoCounterView
                 personais={personais}
-                sales={sales}
+                sales={counterSales}
                 failedSales={failedSales}
                 settings={settings}
                 prizes={activePrizes}
                 onUpdatePrizes={handleUpdatePrizes}
                 onAddSale={handleAddSale}
+                onUpdateSale={handleUpdateSale}
                 onResendWebhook={handleResendWebhook}
                 onDeleteSale={handleDeleteSale}
                 preselectedPersonalId={preselectedPersonalId}

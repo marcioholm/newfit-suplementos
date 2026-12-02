@@ -7,6 +7,7 @@ import {
   Loader2,
   Lock,
   MessageCircle,
+  Pencil,
   Plus,
   RotateCw,
   ShoppingBag,
@@ -38,11 +39,12 @@ import {
   IconButton,
   Row,
   ScreenHeader,
+  SearchField,
   Section,
   StatusBadge,
   cx
 } from '../ui/components';
-import { Sheet } from '../ui/Sheet';
+import { Sheet, SheetAction } from '../ui/Sheet';
 import { ConfirmSheet } from '../ui/ConfirmSheet';
 import { useToast } from '../ui/Toast';
 import { haptic } from '../ui/motion';
@@ -61,6 +63,10 @@ interface LeoCounterViewProps {
     notes: string;
     timestamp: string;
   }) => Promise<{ success: boolean; statusText: string }>;
+  onUpdateSale?: (
+    saleId: string,
+    changes: { personalId: string; clientName: string; value: number; notes: string; timestamp: string }
+  ) => void;
   onResendWebhook: (sale: Sale) => Promise<void>;
   onDeleteSale: (saleId: string) => void;
   preselectedPersonalId?: string;
@@ -120,6 +126,7 @@ export const LeoCounterView: React.FC<LeoCounterViewProps> = ({
   prizes,
   onUpdatePrizes,
   onAddSale,
+  onUpdateSale,
   onResendWebhook,
   onDeleteSale,
   preselectedPersonalId,
@@ -190,11 +197,26 @@ export const LeoCounterView: React.FC<LeoCounterViewProps> = ({
     });
   };
 
-  // Detalhe de venda e confirmação de exclusão
+  // Detalhe, edição e confirmação de exclusão de venda
   const [openSaleId, setOpenSaleId] = useState<string | null>(null);
+  const [editingSale, setEditingSale] = useState<Sale | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [resendingId, setResendingId] = useState<string | null>(null);
+  const [salesSearch, setSalesSearch] = useState('');
+  const [salesLimit, setSalesLimit] = useState(20);
   const openSale = sales.find((s) => s.id === openSaleId) || null;
+
+  const filteredHistory = useMemo(() => {
+    const term = salesSearch.trim().toLowerCase();
+    if (!term) return sales;
+    return sales.filter(
+      (s) =>
+        s.personalName.toLowerCase().includes(term) ||
+        s.clientName.toLowerCase().includes(term) ||
+        s.notes.toLowerCase().includes(term) ||
+        new Date(s.timestamp).toLocaleDateString('pt-BR').includes(term)
+    );
+  }, [sales, salesSearch]);
 
   useEffect(() => {
     if (!activePersonais.some((p) => p.id === personalId)) {
@@ -823,14 +845,28 @@ export const LeoCounterView: React.FC<LeoCounterViewProps> = ({
 
       {/* Histórico */}
       <Section
-        title={`Últimas vendas${sales.length ? ` (${sales.length})` : ''}`}
-        footer={sales.length > 15 ? 'Mostrando as 15 mais recentes deste aparelho.' : undefined}
+        title={`Lançamentos${sales.length ? ` (${sales.length})` : ''}`}
+        footer={
+          filteredHistory.length > salesLimit
+            ? `Mostrando os ${salesLimit} mais recentes.`
+            : undefined
+        }
       >
+        {sales.length > 5 && (
+          <SearchField
+            value={salesSearch}
+            onChange={setSalesSearch}
+            placeholder="Buscar por personal, aluno, item ou data"
+            className="mb-3"
+          />
+        )}
         <Group>
           {sales.length === 0 ? (
-            <Row title={<span className="text-label-2">Nenhuma venda lançada neste aparelho.</span>} />
+            <Row title={<span className="text-label-2">Nenhuma venda lançada ainda.</span>} />
+          ) : filteredHistory.length === 0 ? (
+            <Row title={<span className="text-label-2">Nenhum resultado para “{salesSearch}”.</span>} />
           ) : (
-            sales.slice(0, 15).map((sale) => {
+            filteredHistory.slice(0, salesLimit).map((sale) => {
               const failedMatch = failedById.get(sale.id);
               const ok = sale.webhookStatus === 'success' && !failedMatch;
               const personal = personais.find((p) => p.id === sale.personalId);
@@ -841,7 +877,7 @@ export const LeoCounterView: React.FC<LeoCounterViewProps> = ({
                   ariaLabel={`Venda de ${formatCurrencyBRL(sale.value)} para ${sale.personalName}, ${ok ? 'enviada' : 'não enviada'}`}
                   leading={personal ? <Avatar personal={personal} size={36} /> : undefined}
                   title={sale.personalName}
-                  subtitle={`${sale.clientName} · ${formatWhen(sale.timestamp)}`}
+                  subtitle={`${sale.clientName || 'Cliente Balcão'} · ${formatWhen(sale.timestamp)}`}
                   trailing={
                     <span className="flex flex-col items-end gap-0.5">
                       <span className="type-subhead font-semibold tabular-nums text-label">
@@ -856,29 +892,63 @@ export const LeoCounterView: React.FC<LeoCounterViewProps> = ({
             })
           )}
         </Group>
+        {filteredHistory.length > salesLimit && (
+          <div className="pt-3">
+            <Button variant="gray" fullWidth onClick={() => setSalesLimit((n) => n + 30)}>
+              Mostrar mais ({filteredHistory.length - salesLimit} restantes)
+            </Button>
+          </div>
+        )}
       </Section>
 
       {/* Detalhe da venda */}
-      <Sheet open={!!openSale} onClose={() => setOpenSaleId(null)} title="Venda">
+      <Sheet
+        open={!!openSale}
+        onClose={() => setOpenSaleId(null)}
+        title="Venda"
+        trailing={
+          openSale && onUpdateSale ? (
+            <SheetAction onClick={() => setEditingSale(failedById.get(openSale.id) ?? openSale)}>
+              Editar
+            </SheetAction>
+          ) : undefined
+        }
+      >
         {openSale && (
           <SaleDetail
             sale={failedById.get(openSale.id) ?? openSale}
             resending={resendingId === openSale.id}
+            onEdit={onUpdateSale ? () => setEditingSale(failedById.get(openSale.id) ?? openSale) : undefined}
             onResend={() => handleResend(openSale)}
             onDelete={() => setConfirmDeleteId(openSale.id)}
           />
         )}
       </Sheet>
 
+      {/* Edição da venda */}
+      {onUpdateSale && (
+        <EditSaleSheet
+          sale={editingSale}
+          personais={activePersonais}
+          onClose={() => setEditingSale(null)}
+          onSave={(saleId, changes) => {
+            onUpdateSale(saleId, changes);
+            setEditingSale(null);
+            toast.show({ kind: 'success', title: 'Lançamento atualizado' });
+          }}
+        />
+      )}
+
       <ConfirmSheet
         open={!!confirmDeleteId}
-        title="Excluir venda?"
-        message="A venda sai do ranking deste aparelho. Na planilha do Google ela continua registrada — apague lá também."
+        title="Excluir lançamento?"
+        message="A venda sai do ranking e dos lançamentos. Se o fluxo da planilha estiver atualizado, também será removida da planilha."
         confirmLabel="Excluir venda"
         onConfirm={() => {
           if (confirmDeleteId) onDeleteSale(confirmDeleteId);
           setOpenSaleId(null);
-          toast.show({ kind: 'info', title: 'Venda excluída deste aparelho' });
+          setEditingSale(null);
+          toast.show({ kind: 'info', title: 'Lançamento excluído' });
         }}
         onClose={() => setConfirmDeleteId(null)}
       />
@@ -906,9 +976,10 @@ export const LeoCounterView: React.FC<LeoCounterViewProps> = ({
 const SaleDetail: React.FC<{
   sale: Sale;
   resending: boolean;
+  onEdit?: () => void;
   onResend: () => void;
   onDelete: () => void;
-}> = ({ sale, resending, onResend, onDelete }) => {
+}> = ({ sale, resending, onEdit, onResend, onDelete }) => {
   const ok = sale.webhookStatus === 'success';
   return (
     <div className="pt-2">
@@ -924,7 +995,7 @@ const SaleDetail: React.FC<{
       <div>
         <Group>
           <Row title="Personal" trailing={<span className="text-label">{sale.personalName}</span>} />
-          <Row title="Aluno" trailing={<span className="text-label">{sale.clientName}</span>} />
+          <Row title="Aluno" trailing={<span className="text-label">{sale.clientName || 'Cliente Balcão'}</span>} />
           <Row
             title="Data"
             trailing={
@@ -951,6 +1022,11 @@ const SaleDetail: React.FC<{
       )}
 
       <div className="space-y-2 pt-6">
+        {onEdit && (
+          <Button variant="tinted" size="lg" fullWidth icon={<Pencil className="w-4 h-4" />} onClick={onEdit}>
+            Editar lançamento
+          </Button>
+        )}
         <Button
           variant={ok ? 'gray' : 'filled'}
           size="lg"
@@ -966,5 +1042,166 @@ const SaleDetail: React.FC<{
         </Button>
       </div>
     </div>
+  );
+};
+
+const EditSaleSheet: React.FC<{
+  sale: Sale | null;
+  personais: Personal[];
+  onClose: () => void;
+  onSave: (
+    saleId: string,
+    changes: { personalId: string; clientName: string; value: number; notes: string; timestamp: string }
+  ) => void;
+}> = ({ sale, personais, onClose, onSave }) => {
+  const toast = useToast();
+  const [personalId, setPersonalId] = useState('');
+  const [clientName, setClientName] = useState('');
+  const [valueStr, setValueStr] = useState('');
+  const [day, setDay] = useState('');
+  const [time, setTime] = useState('');
+  const [notes, setNotes] = useState('');
+
+  useEffect(() => {
+    if (sale) {
+      const d = new Date(sale.timestamp);
+      const valid = !isNaN(d.getTime()) ? d : new Date();
+      setPersonalId(sale.personalId);
+      setClientName(sale.clientName || '');
+      setValueStr(sale.value.toFixed(2).replace('.', ','));
+      setDay(localDayStr(valid));
+      setTime(localTimeStr(valid));
+      setNotes(sale.notes || '');
+    }
+  }, [sale]);
+
+  const parsedValue = useMemo(() => parseBRL(valueStr), [valueStr]);
+
+  const submit = (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (!sale) return;
+    if (!personalId) {
+      toast.show({ kind: 'error', title: 'Selecione o personal' });
+      return;
+    }
+    if (parsedValue <= 0) {
+      toast.show({ kind: 'error', title: 'Informe um valor maior que zero' });
+      return;
+    }
+    const timestamp = buildSaleDate(day, time).toISOString();
+    onSave(sale.id, {
+      personalId,
+      clientName: clientName.trim() || 'Cliente Balcão',
+      value: parsedValue,
+      notes: notes.trim() || 'Suplementos New Fit',
+      timestamp
+    });
+  };
+
+  return (
+    <Sheet
+      open={!!sale}
+      onClose={onClose}
+      title="Editar lançamento"
+      leading={<SheetAction onClick={onClose}>Cancelar</SheetAction>}
+      trailing={
+        <SheetAction emphasized disabled={!sale} onClick={() => submit()}>
+          Salvar
+        </SheetAction>
+      }
+    >
+      {sale && (
+        <form onSubmit={submit} className="pt-3" aria-label="Editar lançamento">
+          <Section footer="Ao salvar, a pontuação e o ranking são recalculados automaticamente.">
+            <Group>
+              <FieldRow label="Personal" htmlFor="edit-sale-personal">
+                <div className="relative">
+                  <select
+                    id="edit-sale-personal"
+                    value={personalId}
+                    onChange={(e) => setPersonalId(e.target.value)}
+                    className="w-full appearance-none bg-transparent type-body text-label py-2.5 pr-7 outline-none cursor-pointer [color-scheme:dark]"
+                  >
+                    {!personais.some((p) => p.id === personalId) && (
+                      <option value={personalId} className="bg-[#18181b] text-white">
+                        {sale.personalName || 'Personal'}
+                      </option>
+                    )}
+                    {personais.map((p) => (
+                      <option key={p.id} value={p.id} className="bg-[#18181b] text-white">
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronsUpDown
+                    className="w-4 h-4 text-label-3 absolute right-0 top-1/2 -translate-y-1/2 pointer-events-none"
+                    aria-hidden
+                  />
+                </div>
+              </FieldRow>
+
+              <FieldRow label="Aluno" htmlFor="edit-sale-client">
+                <BareInput
+                  id="edit-sale-client"
+                  placeholder="Opcional"
+                  value={clientName}
+                  onChange={(e) => setClientName(e.target.value)}
+                />
+              </FieldRow>
+
+              <FieldRow label="Valor" htmlFor="edit-sale-value">
+                <div className="flex items-center gap-1.5">
+                  <span className="type-body text-label-2 select-none">R$</span>
+                  <BareInput
+                    id="edit-sale-value"
+                    inputMode="decimal"
+                    placeholder="0,00"
+                    value={valueStr}
+                    onChange={(e) => setValueStr(e.target.value)}
+                    className="tabular-nums font-semibold"
+                    required
+                  />
+                </div>
+              </FieldRow>
+
+              <FieldRow label="Data" htmlFor="edit-sale-date">
+                <div className="flex items-center gap-2">
+                  <BareInput
+                    id="edit-sale-date"
+                    type="date"
+                    value={day}
+                    onChange={(e) => e.target.value && setDay(e.target.value)}
+                    className="tabular-nums flex-1 min-w-0 [color-scheme:dark]"
+                    required
+                  />
+                  <BareInput
+                    id="edit-sale-time"
+                    aria-label="Horário"
+                    type="time"
+                    value={time}
+                    onChange={(e) => e.target.value && setTime(e.target.value)}
+                    className="tabular-nums w-[88px] shrink-0 text-label-2 [color-scheme:dark]"
+                  />
+                </div>
+              </FieldRow>
+
+              <FieldRow label="Produtos" htmlFor="edit-sale-notes">
+                <BareInput
+                  id="edit-sale-notes"
+                  placeholder="Opcional"
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                />
+              </FieldRow>
+            </Group>
+          </Section>
+          <div className="pt-4 pb-2">
+            <Button type="submit" variant="filled" size="lg" fullWidth>
+              Salvar alterações
+            </Button>
+          </div>
+        </form>
+      )}
+    </Sheet>
   );
 };
