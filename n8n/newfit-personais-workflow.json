@@ -262,8 +262,97 @@
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.5,
       "position": [
+        960,
+        460
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "sale-cond-1",
+              "leftValue": "={{ $json.body.event }}",
+              "rightValue": "sale_update",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "sale-cond-2",
+              "leftValue": "={{ $json.body.event }}",
+              "rightValue": "sale_delete",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "or"
+        },
+        "options": {}
+      },
+      "id": "b1000000-0000-4000-8000-000000000007",
+      "name": "É venda?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        480,
+        360
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Atualiza ou marca como excluída uma linha na aba Vendas pelo ID Venda\nconst body = $input.first().json.body || {};\nconst agora = DateTime.now().setZone('America/Sao_Paulo').toFormat('dd/MM/yyyy HH:mm:ss');\n\nif (body.event === 'sale_delete' && body.id) {\n  return [{\n    json: {\n      'ID Venda': String(body.id),\n      'Valor (R$)': 0,\n      'Pontos': 0,\n      'Status WhatsApp': 'excluido',\n      'Atualizado em': agora\n    }\n  }];\n}\n\nconst s = body.sale || {};\nif (!s.id) return [];\nconst dt = (s.timestamp ? DateTime.fromISO(s.timestamp) : DateTime.now()).setZone('America/Sao_Paulo');\n\nreturn [{\n  json: {\n    'ID Venda': String(s.id),\n    'Data/Hora': dt.toFormat('dd/MM/yyyy HH:mm:ss'),\n    'Mês': dt.toFormat('yyyy-MM'),\n    'Personal ID': String(s.personalId || ''),\n    'Personal': String(s.personalName || ''),\n    'Cupom': String(s.code || ''),\n    'Academia': String(s.gym || ''),\n    'Aluno': String(s.clientName || 'Cliente Balcão'),\n    'Itens': String(s.notes || 'Suplementos New Fit'),\n    'Valor (R$)': Number(s.value) || 0,\n    'Pontos': Math.round(Number(s.pointsAdded) || 0),\n    'Atualizado em': agora\n  }\n}];\n"
+      },
+      "id": "b1000000-0000-4000-8000-000000000008",
+      "name": "Preparar Venda",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
         720,
-        400
+        280
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "1PC6n7A6FbSA3KliQWyviSK7YSeTzEjSPplkPMVCsdbg",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Vendas",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "ID Venda"
+          ],
+          "schema": []
+        },
+        "options": {
+          "cellFormat": "RAW"
+        }
+      },
+      "id": "b1000000-0000-4000-8000-000000000009",
+      "name": "Atualizar Venda",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        960,
+        280
       ]
     }
   ],
@@ -291,7 +380,36 @@
         ],
         [
           {
+            "node": "É venda?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "É venda?": {
+      "main": [
+        [
+          {
+            "node": "Preparar Venda",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
             "node": "Preparar Linhas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar Venda": {
+      "main": [
+        [
+          {
+            "node": "Atualizar Venda",
             "type": "main",
             "index": 0
           }
