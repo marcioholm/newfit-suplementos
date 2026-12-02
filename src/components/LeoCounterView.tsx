@@ -347,12 +347,29 @@ export const LeoCounterView: React.FC<LeoCounterViewProps> = ({
     }
   };
 
+  const [resendingAll, setResendingAll] = useState(false);
+
   const handleResend = async (sale: Sale) => {
     setResendingId(sale.id);
     try {
       await onResendWebhook(sale);
     } finally {
       setResendingId(null);
+    }
+  };
+
+  const handleResendAll = async () => {
+    if (resendingAll || failedAlerts.length === 0) return;
+    setResendingAll(true);
+    try {
+      for (let i = 0; i < failedAlerts.length; i++) {
+        await onResendWebhook(failedAlerts[i]);
+        if (i < failedAlerts.length - 1) {
+          await new Promise((r) => setTimeout(r, 700));
+        }
+      }
+    } finally {
+      setResendingAll(false);
     }
   };
 
@@ -437,6 +454,7 @@ export const LeoCounterView: React.FC<LeoCounterViewProps> = ({
 
   const canSubmit = !!selectedPersonal && parsedValue > 0;
   const failedAlerts = failedSales ?? sales.filter((s) => s.webhookStatus === 'failed');
+  const failedById = useMemo(() => new Map(failedAlerts.map((s) => [s.id, s])), [failedAlerts]);
 
   return (
     <div>
@@ -459,11 +477,24 @@ export const LeoCounterView: React.FC<LeoCounterViewProps> = ({
                 Verifique o motivo abaixo. Se for número errado, corrija o telefone em Personais e clique em Reenviar.
               </p>
             </div>
-            {onNavigateToPersonais && (
-              <Button size="sm" variant="gray" onClick={onNavigateToPersonais} className="shrink-0">
-                Personais
-              </Button>
-            )}
+            <div className="flex items-center gap-2 shrink-0">
+              {failedAlerts.length > 1 && (
+                <Button
+                  size="sm"
+                  variant="filled"
+                  loading={resendingAll}
+                  icon={<RotateCw className="w-3.5 h-3.5" />}
+                  onClick={handleResendAll}
+                >
+                  Reenviar todas
+                </Button>
+              )}
+              {onNavigateToPersonais && (
+                <Button size="sm" variant="gray" onClick={onNavigateToPersonais}>
+                  Personais
+                </Button>
+              )}
+            </div>
           </div>
           <div className="space-y-2">
             {failedAlerts.slice(0, 5).map((sale) => (
@@ -800,7 +831,8 @@ export const LeoCounterView: React.FC<LeoCounterViewProps> = ({
             <Row title={<span className="text-label-2">Nenhuma venda lançada neste aparelho.</span>} />
           ) : (
             sales.slice(0, 15).map((sale) => {
-              const ok = sale.webhookStatus === 'success';
+              const failedMatch = failedById.get(sale.id);
+              const ok = sale.webhookStatus === 'success' && !failedMatch;
               const personal = personais.find((p) => p.id === sale.personalId);
               return (
                 <Row
@@ -830,7 +862,7 @@ export const LeoCounterView: React.FC<LeoCounterViewProps> = ({
       <Sheet open={!!openSale} onClose={() => setOpenSaleId(null)} title="Venda">
         {openSale && (
           <SaleDetail
-            sale={openSale}
+            sale={failedById.get(openSale.id) ?? openSale}
             resending={resendingId === openSale.id}
             onResend={() => handleResend(openSale)}
             onDelete={() => setConfirmDeleteId(openSale.id)}

@@ -524,27 +524,35 @@ export function App() {
   const rankingSales = (remoteDadosUrl ? (remote.data?.sales ?? []) : sales).filter(
     (s) => !deletedPersonalIds.includes(s.personalId)
   );
-  // Junta vendas com falha neste aparelho e falhas de WhatsApp vindas da planilha
+  // Junta: (1) falhas de WhatsApp vindas da planilha, (2) falhas locais e (3) vendas locais que não apareceram na planilha
   const failedSales = useMemo(() => {
     const byId = new Map<string, Sale>();
-    for (const s of remote.data?.sales ?? []) {
+    const remoteList = remote.data?.sales ?? [];
+    const remoteIds = new Set(remoteList.map((s) => s.id));
+    const remoteUpdatedMs = remote.data?.updatedAt ? new Date(remote.data.updatedAt).getTime() : 0;
+
+    for (const s of remoteList) {
       if (s.webhookStatus === 'failed' && !deletedPersonalIds.includes(s.personalId)) {
         byId.set(s.id, s);
       }
     }
     for (const s of sales) {
+      if (deletedPersonalIds.includes(s.personalId)) continue;
       if (s.webhookStatus === 'failed') {
         byId.set(s.id, s);
-      } else if (s.webhookStatus === 'success') {
-        // Se foi reenviada com sucesso localmente e o remote ainda não atualizou, confia no local se mais recente
-        const remoteItem = byId.get(s.id);
-        if (remoteItem && !s.webhookResponse?.startsWith('falhou')) {
-          // Mantém falha remota apenas se veio da planilha após 200 OK do n8n
+      } else if (remoteDadosUrl && remote.data && !remoteIds.has(s.id)) {
+        const createdAtMs = s.id.startsWith('s_') ? Number(s.id.slice(2)) : 0;
+        if (!createdAtMs || remoteUpdatedMs - createdAtMs > 15000) {
+          byId.set(s.id, {
+            ...s,
+            webhookStatus: 'failed',
+            webhookResponse: 'Não encontrada na planilha (possível falha ou limite no n8n). Clique em Reenviar.'
+          });
         }
       }
     }
     return Array.from(byId.values()).sort((a, b) => b.timestamp.localeCompare(a.timestamp));
-  }, [sales, remote.data?.sales, deletedPersonalIds]);
+  }, [sales, remote.data, remoteDadosUrl, deletedPersonalIds]);
   const activePrizes: PodiumPrizes =
     Date.now() - recentlyEditedPrizesAtRef.current < 60000
       ? (settings.prizes ?? { first: '', second: '', third: '', fourth: '', fifth: '' })
