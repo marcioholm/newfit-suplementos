@@ -160,7 +160,8 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
       ? 'Últimos 7 dias'
       : formatBimesterLabel(activeBimester);
 
-  const [first, second, third, fourth, fifth] = leaderboard;
+  const topFive = leaderboard.slice(0, 5);
+  const prizeList = [prizes?.first, prizes?.second, prizes?.third, prizes?.fourth, prizes?.fifth];
   const totalVolume = leaderboard.reduce((acc, e) => acc + e.totalVolume, 0);
   const rankingFooter =
     [
@@ -170,27 +171,67 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
       .filter(Boolean)
       .join(' ') || undefined;
 
-  const renderTopCard = (entry: LeaderboardEntry | undefined, rank: number, prizeRaw?: string) => {
-    if (!entry) return null;
+  const renderTopCard = (entry: LeaderboardEntry, prizeRaw?: string) => {
+    const isFirst = entry.rank === 1;
     const prizeText = prizeRaw?.trim();
     return (
-      <div key={entry.personal.id} className="rounded-[16px] bg-surface p-4">
-        <div className="flex items-center justify-between">
-          <Avatar personal={entry.personal} size={44} />
-          <span className="type-headline tabular-nums text-label-2">{rank}º</span>
-        </div>
-        <p className="type-headline text-label truncate mt-3">{entry.personal.name}</p>
-        <p className="type-footnote text-label-2 truncate">{entry.personal.gym}</p>
-        <p className="type-title-3 tabular-nums text-label mt-2">
-          {pts(entry.points)}{' '}
-          <span className="type-footnote text-label-2 font-normal tracking-normal">pontos</span>
-        </p>
-        {prizeText && (
-          <div className="mt-1.5 inline-flex max-w-full items-center gap-1 rounded-full bg-fill/12 px-2 py-0.5 type-caption font-semibold text-label">
-            <span className="shrink-0">🏆</span>
-            <span className="truncate">{prizeText}</span>
-          </div>
+      <div key={entry.personal.id} className="relative overflow-hidden rounded-[20px] bg-surface p-5 sm:p-6">
+        {isFirst && (
+          <div
+            className="absolute inset-0 pointer-events-none"
+            style={{
+              background:
+                'radial-gradient(120% 80% at 100% 0%, rgb(var(--tint) / 0.22) 0%, rgb(var(--tint) / 0) 60%)'
+            }}
+            aria-hidden
+          />
         )}
+        <div className="relative flex items-center gap-4">
+          <Avatar personal={entry.personal} size={isFirst ? 64 : 56} ring={isFirst} />
+          <div className="flex-1 min-w-0">
+            <p
+              className={cx(
+                'type-footnote font-semibold flex items-center gap-1',
+                isFirst ? 'text-tint-text' : 'text-label-2'
+              )}
+            >
+              {isFirst && <Trophy className="w-3.5 h-3.5" aria-hidden />}
+              {entry.rank}º lugar
+            </p>
+            <h2 className="type-title-2 text-label truncate">{entry.personal.name}</h2>
+            <p className="type-footnote text-label-2 truncate">{entry.personal.gym}</p>
+          </div>
+        </div>
+        <div className="relative mt-5 flex items-end justify-between gap-4">
+          <div>
+            <p
+              className={cx(
+                'leading-none font-bold tracking-[-0.03em] tabular-nums text-label',
+                isFirst ? 'text-[2.75rem]' : 'text-[2.25rem]'
+              )}
+            >
+              {pts(entry.points)}{' '}
+              <span className="type-subhead font-normal text-label-2 tracking-normal">pontos</span>
+            </p>
+            {prizeText && (
+              <div
+                className={cx(
+                  'mt-2 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 type-footnote font-semibold',
+                  isFirst ? 'bg-tint/15 text-tint-text' : 'bg-fill/12 text-label'
+                )}
+              >
+                <span>🏆</span>
+                <span>{prizeText}</span>
+              </div>
+            )}
+          </div>
+          <div className="text-right">
+            <p className="type-headline tabular-nums text-label">{formatCurrencyBRL(entry.totalVolume)}</p>
+            <p className="type-footnote text-label-2">
+              {entry.salesCount} {entry.salesCount === 1 ? 'venda' : 'vendas'}
+            </p>
+          </div>
+        </div>
       </div>
     );
   };
@@ -292,63 +333,9 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
         />
       ) : (
         <>
-          {/* Pódio */}
+          {/* Top 5 em cards */}
           <div className="mb-8 space-y-3">
-            {first && (
-              <div className="relative overflow-hidden rounded-[20px] bg-surface p-5 sm:p-6">
-                <div
-                  className="absolute inset-0 pointer-events-none"
-                  style={{
-                    background:
-                      'radial-gradient(120% 80% at 100% 0%, rgb(var(--tint) / 0.22) 0%, rgb(var(--tint) / 0) 60%)'
-                  }}
-                  aria-hidden
-                />
-                <div className="relative flex items-center gap-4">
-                  <Avatar personal={first.personal} size={64} ring />
-                  <div className="flex-1 min-w-0">
-                    <p className="type-footnote font-semibold text-tint-text flex items-center gap-1">
-                      <Trophy className="w-3.5 h-3.5" aria-hidden /> 1º lugar
-                    </p>
-                    <h2 className="type-title-2 text-label truncate">{first.personal.name}</h2>
-                    <p className="type-footnote text-label-2 truncate">{first.personal.gym}</p>
-                  </div>
-                </div>
-                <div className="relative mt-5 flex items-end justify-between gap-4">
-                  <div>
-                    <p className="text-[2.75rem] leading-none font-bold tracking-[-0.03em] tabular-nums text-label">
-                      {pts(first.points)}{' '}
-                      <span className="type-subhead font-normal text-label-2 tracking-normal">pontos</span>
-                    </p>
-                    {prizes?.first?.trim() && (
-                      <div className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-tint/15 px-2.5 py-1 type-footnote font-semibold text-tint-text">
-                        <span>🏆</span>
-                        <span>{prizes.first.trim()}</span>
-                      </div>
-                    )}
-                  </div>
-                  <div className="text-right">
-                    <p className="type-headline tabular-nums text-label">{formatCurrencyBRL(first.totalVolume)}</p>
-                    <p className="type-footnote text-label-2">
-                      {first.salesCount} {first.salesCount === 1 ? 'venda' : 'vendas'}
-                    </p>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {(second || third || fourth || fifth) && (
-              <div className="grid grid-cols-2 gap-3 items-start">
-                <div className="space-y-3">
-                  {renderTopCard(second, 2, prizes?.second)}
-                  {renderTopCard(third, 3, prizes?.third)}
-                </div>
-                <div className="space-y-3">
-                  {renderTopCard(fourth, 4, prizes?.fourth)}
-                  {renderTopCard(fifth, 5, prizes?.fifth)}
-                </div>
-              </div>
-            )}
+            {topFive.map((entry, idx) => renderTopCard(entry, prizeList[idx]))}
           </div>
 
           {/* Classificação a partir do 6º lugar */}
