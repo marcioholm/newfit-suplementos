@@ -91,6 +91,35 @@ export function formatMonthLabel(monthKey: string): string {
   return label.charAt(0).toUpperCase() + label.slice(1);
 }
 
+const BIMESTER_NAMES = ['Jan–Fev', 'Mar–Abr', 'Mai–Jun', 'Jul–Ago', 'Set–Out', 'Nov–Dez'];
+
+/** Retorna "YYYY-B1" .. "YYYY-B6" no horário local, ou string vazia se a data for inválida. */
+export function toBimesterKey(date: Date | string): string {
+  const d = typeof date === 'string' ? new Date(date) : date;
+  if (isNaN(d.getTime())) return '';
+  const b = Math.floor(d.getMonth() / 2) + 1;
+  return `${d.getFullYear()}-B${b}`;
+}
+
+/** Lista ordenada (mais recente primeiro) dos bimestres disponíveis nas vendas + bimestre atual. */
+export function getAvailableBimesters(sales: Sale[], now = new Date()): string[] {
+  const set = new Set<string>();
+  const current = toBimesterKey(now);
+  if (current) set.add(current);
+  for (const s of sales) {
+    const key = toBimesterKey(s.timestamp);
+    if (key) set.add(key);
+  }
+  return Array.from(set).sort((a, b) => b.localeCompare(a));
+}
+
+/** Formata "YYYY-B6" para "Nov–Dez de 2026". */
+export function formatBimesterLabel(bimesterKey: string): string {
+  const m = /^(\d{4})-B([1-6])$/.exec(bimesterKey);
+  if (!m) return bimesterKey;
+  return `${BIMESTER_NAMES[Number(m[2]) - 1]} de ${m[1]}`;
+}
+
 /**
  * Calcula a posição no ranking e pontos acumulados de um personal para o mês (horário local)
  * da data de referência, considerando apenas personais ativos.

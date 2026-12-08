@@ -1,7 +1,15 @@
 import React, { useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, ChevronsUpDown, Loader2, RotateCw, Trophy, Tv, UserPlus, WifiOff } from 'lucide-react';
 import { Personal, PodiumPrizes, Sale, PeriodFilter, LeaderboardEntry } from '../types';
-import { formatCurrencyBRL, formatMonthLabel, getAvailableMonths, toMonthKey } from '../services/webhookService';
+import {
+  formatBimesterLabel,
+  formatCurrencyBRL,
+  formatMonthLabel,
+  getAvailableBimesters,
+  getAvailableMonths,
+  toBimesterKey,
+  toMonthKey
+} from '../services/webhookService';
 import {
   Avatar,
   Button,
@@ -37,7 +45,7 @@ interface LeaderboardViewProps {
 const PERIODS: { value: PeriodFilter; label: string }[] = [
   { value: '7d', label: '7 dias' },
   { value: 'month', label: 'Mês' },
-  { value: 'all', label: 'Geral' }
+  { value: 'bimonthly', label: 'Bimestre' }
 ];
 
 const pts = (n: number) => n.toLocaleString('pt-BR');
@@ -59,12 +67,40 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedMonth, setSelectedMonth] = useState(() => toMonthKey(new Date()));
+  const [selectedBimester, setSelectedBimester] = useState(() => toBimesterKey(new Date()));
 
   const availableMonths = useMemo(() => getAvailableMonths(sales), [sales]);
   const activeMonth = availableMonths.includes(selectedMonth) ? selectedMonth : availableMonths[0];
-  const monthIdx = availableMonths.indexOf(activeMonth);
-  const prevMonth = monthIdx >= 0 && monthIdx < availableMonths.length - 1 ? availableMonths[monthIdx + 1] : null;
-  const nextMonth = monthIdx > 0 ? availableMonths[monthIdx - 1] : null;
+
+  const availableBimesters = useMemo(() => getAvailableBimesters(sales), [sales]);
+  const activeBimester = availableBimesters.includes(selectedBimester) ? selectedBimester : availableBimesters[0];
+
+  const rangePicker =
+    period === 'month'
+      ? {
+          options: availableMonths,
+          value: activeMonth,
+          onChange: setSelectedMonth,
+          format: formatMonthLabel,
+          prevLabel: 'Mês anterior',
+          nextLabel: 'Próximo mês',
+          selectLabel: 'Selecionar mês'
+        }
+      : period === 'bimonthly'
+      ? {
+          options: availableBimesters,
+          value: activeBimester,
+          onChange: setSelectedBimester,
+          format: formatBimesterLabel,
+          prevLabel: 'Bimestre anterior',
+          nextLabel: 'Próximo bimestre',
+          selectLabel: 'Selecionar bimestre'
+        }
+      : null;
+
+  const rangeIdx = rangePicker ? rangePicker.options.indexOf(rangePicker.value) : -1;
+  const prevRange = rangePicker && rangeIdx >= 0 && rangeIdx < rangePicker.options.length - 1 ? rangePicker.options[rangeIdx + 1] : null;
+  const nextRange = rangePicker && rangeIdx > 0 ? rangePicker.options[rangeIdx - 1] : null;
 
   // Vendas do período selecionado
   const filteredSales = useMemo(() => {
@@ -77,9 +113,9 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
       if (period === 'month') {
         return toMonthKey(s.timestamp) === activeMonth;
       }
-      return true;
+      return toBimesterKey(s.timestamp) === activeBimester;
     });
-  }, [sales, period, activeMonth]);
+  }, [sales, period, activeMonth, activeBimester]);
 
   // Pontuação de cada personal ativo
   const leaderboard: LeaderboardEntry[] = useMemo(() => {
@@ -122,13 +158,13 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
       ? formatMonthLabel(activeMonth)
       : period === '7d'
       ? 'Últimos 7 dias'
-      : 'Desde o início';
+      : formatBimesterLabel(activeBimester);
 
   const [first, second, third, fourth, fifth] = leaderboard;
   const totalVolume = leaderboard.reduce((acc, e) => acc + e.totalVolume, 0);
   const rankingFooter =
     [
-      period !== 'all' && totalVolume > 0 ? `${formatCurrencyBRL(totalVolume)} em vendas indicadas no período.` : '',
+      totalVolume > 0 ? `${formatCurrencyBRL(totalVolume)} em vendas indicadas no período.` : '',
       sourceNote ?? ''
     ]
       .filter(Boolean)
@@ -181,27 +217,27 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
           options={PERIODS}
           className="w-full sm:w-auto sm:min-w-[280px]"
         />
-        {period === 'month' && (
+        {rangePicker && (
           <div className="inline-flex items-center gap-1 rounded-[10px] bg-fill/12 p-1">
             <button
               type="button"
-              onClick={() => prevMonth && setSelectedMonth(prevMonth)}
-              disabled={!prevMonth}
-              aria-label="Mês anterior"
+              onClick={() => prevRange && rangePicker.onChange(prevRange)}
+              disabled={!prevRange}
+              aria-label={rangePicker.prevLabel}
               className="pressable w-8 h-7 rounded-[7px] flex items-center justify-center text-label disabled:opacity-30 disabled:cursor-not-allowed hover:bg-surface/60"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
             <div className="relative flex items-center">
               <select
-                aria-label="Selecionar mês"
-                value={activeMonth}
-                onChange={(e) => setSelectedMonth(e.target.value)}
+                aria-label={rangePicker.selectLabel}
+                value={rangePicker.value}
+                onChange={(e) => rangePicker.onChange(e.target.value)}
                 className="appearance-none bg-transparent type-footnote font-semibold text-label pl-2 pr-6 py-1 outline-none cursor-pointer [color-scheme:dark]"
               >
-                {availableMonths.map((m) => (
-                  <option key={m} value={m} className="bg-[#18181b] text-white">
-                    {formatMonthLabel(m)}
+                {rangePicker.options.map((opt) => (
+                  <option key={opt} value={opt} className="bg-[#18181b] text-white">
+                    {rangePicker.format(opt)}
                   </option>
                 ))}
               </select>
@@ -209,9 +245,9 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
             </div>
             <button
               type="button"
-              onClick={() => nextMonth && setSelectedMonth(nextMonth)}
-              disabled={!nextMonth}
-              aria-label="Próximo mês"
+              onClick={() => nextRange && rangePicker.onChange(nextRange)}
+              disabled={!nextRange}
+              aria-label={rangePicker.nextLabel}
               className="pressable w-8 h-7 rounded-[7px] flex items-center justify-center text-label disabled:opacity-30 disabled:cursor-not-allowed hover:bg-surface/60"
             >
               <ChevronRight className="w-4 h-4" />

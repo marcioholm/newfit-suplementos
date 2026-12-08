@@ -1,4 +1,4 @@
-export type PeriodFilter = '7d' | 'month' | 'all';
+export type PeriodFilter = '7d' | 'month' | 'bimonthly';
 
 export interface Personal {
   id: string;
