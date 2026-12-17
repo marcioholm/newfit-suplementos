@@ -85,6 +85,16 @@ const QUICK_PRODUCTS = [
   'Beta Alanina Max 200g'
 ];
 
+type PaymentMethodId = 'pix' | 'debito' | 'credito1x' | 'credito2x' | 'credito3x';
+
+const PAYMENT_METHODS: { id: PaymentMethodId; label: string; rate: number }[] = [
+  { id: 'pix', label: 'Pix', rate: 0 },
+  { id: 'debito', label: 'Débito', rate: 1.75 },
+  { id: 'credito1x', label: 'Créd. 1x', rate: 4.05 },
+  { id: 'credito2x', label: 'Créd. 2x', rate: 6.69 },
+  { id: 'credito3x', label: 'Créd. 3x', rate: 7.76 }
+];
+
 const formatWhen = (iso: string) => {
   const d = new Date(iso);
   const today = new Date();
@@ -147,6 +157,7 @@ export const LeoCounterView: React.FC<LeoCounterViewProps> = ({
   const [personalId, setPersonalId] = useState<string>(initialPersonalId);
   const [clientName, setClientName] = useState('');
   const [valueStr, setValueStr] = useState('');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethodId>('pix');
   const [notes, setNotes] = useState('');
   const [saleDay, setSaleDay] = useState(() => localDayStr());
   const [saleTime, setSaleTime] = useState(() => localTimeStr());
@@ -230,7 +241,16 @@ export const LeoCounterView: React.FC<LeoCounterViewProps> = ({
   );
 
   const parsedValue = useMemo(() => parseBRL(valueStr), [valueStr]);
-  const calculatedPoints = Math.round(parsedValue);
+  const selectedPayment = PAYMENT_METHODS.find((m) => m.id === paymentMethod) ?? PAYMENT_METHODS[0];
+  const feeAmount = useMemo(
+    () => Math.round(parsedValue * (selectedPayment.rate / 100) * 100) / 100,
+    [parsedValue, selectedPayment.rate]
+  );
+  const netValue = useMemo(
+    () => Math.max(0, Math.round((parsedValue - feeAmount) * 100) / 100),
+    [parsedValue, feeAmount]
+  );
+  const calculatedPoints = Math.round(netValue);
 
   const currentMonthKey = toMonthKey(new Date());
   const [selectedStatsMonth, setSelectedStatsMonth] = useState(currentMonthKey);
@@ -292,7 +312,7 @@ export const LeoCounterView: React.FC<LeoCounterViewProps> = ({
       personalId: selectedPersonal.id,
       personalName: selectedPersonal.name,
       clientName: clientName.trim() || 'Cliente Balcão',
-      value: parsedValue,
+      value: netValue,
       pointsAdded: calculatedPoints,
       notes: notes.trim(),
       timestamp: saleDateObj.toISOString(),
@@ -300,7 +320,7 @@ export const LeoCounterView: React.FC<LeoCounterViewProps> = ({
     };
     const s = computeMonthStanding([virtualSale, ...sales], personais, selectedPersonal.id, saleDateObj);
     return { rank: s.rank, points: s.monthPoints };
-  }, [sales, personais, selectedPersonal, calculatedPoints, parsedValue, clientName, notes, saleDateObj]);
+  }, [sales, personais, selectedPersonal, calculatedPoints, netValue, clientName, notes, saleDateObj]);
 
   const messagePreview = useMemo(() => {
     if (!selectedPersonal) return '';
@@ -309,14 +329,14 @@ export const LeoCounterView: React.FC<LeoCounterViewProps> = ({
       personal: selectedPersonal,
       sale: {
         clientName: clientName.trim() || 'Nome do aluno',
-        value: parsedValue || 0,
+        value: netValue || 0,
         notes: notes.trim() || 'Itens comprados',
         pointsAdded: calculatedPoints || 0
       },
       currentRank: standing.rank,
       totalPoints: standing.points
     });
-  }, [selectedPersonal, clientName, parsedValue, notes, calculatedPoints, standing, settings.whatsappTemplate]);
+  }, [selectedPersonal, clientName, netValue, notes, calculatedPoints, standing, settings.whatsappTemplate]);
 
   const whatsappUrl = selectedPersonal?.phone
     ? `https://wa.me/${selectedPersonal.phone.replace(/\D/g, '')}?text=${encodeURIComponent(messagePreview)}`
@@ -324,11 +344,11 @@ export const LeoCounterView: React.FC<LeoCounterViewProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedPersonal || parsedValue <= 0) return;
+    if (!selectedPersonal || netValue <= 0) return;
 
     setIsSubmitting(true);
     try {
-      const value = parsedValue;
+      const value = netValue;
       const result = await onAddSale({
         personalId: selectedPersonal.id,
         clientName: clientName.trim() || 'Cliente Balcão',
@@ -340,6 +360,7 @@ export const LeoCounterView: React.FC<LeoCounterViewProps> = ({
       const now = new Date();
       setClientName('');
       setValueStr('');
+      setPaymentMethod('pix');
       setNotes('');
       setSaleDay(localDayStr(now));
       setSaleTime(localTimeStr(now));
@@ -474,7 +495,7 @@ export const LeoCounterView: React.FC<LeoCounterViewProps> = ({
     );
   }
 
-  const canSubmit = !!selectedPersonal && parsedValue > 0;
+  const canSubmit = !!selectedPersonal && netValue > 0;
   const failedAlerts = failedSales ?? sales.filter((s) => s.webhookStatus === 'failed');
   const failedById = useMemo(() => new Map(failedAlerts.map((s) => [s.id, s])), [failedAlerts]);
 
@@ -601,10 +622,18 @@ export const LeoCounterView: React.FC<LeoCounterViewProps> = ({
                 htmlFor="sale-value"
                 hint={
                   parsedValue > 0 ? (
-                    <span>
-                      Será registrado <strong className="text-label font-semibold">{formatCurrencyBRL(parsedValue)}</strong>{' '}
-                      · <span className="text-tint-text font-semibold">+{calculatedPoints.toLocaleString('pt-BR')} pts</span>
-                    </span>
+                    feeAmount > 0 ? (
+                      <span>
+                        Taxa {selectedPayment.rate.toLocaleString('pt-BR')}% (-{formatCurrencyBRL(feeAmount)}) →{' '}
+                        <strong className="text-label font-semibold">Líquido {formatCurrencyBRL(netValue)}</strong> ·{' '}
+                        <span className="text-tint-text font-semibold">+{calculatedPoints.toLocaleString('pt-BR')} pts</span>
+                      </span>
+                    ) : (
+                      <span>
+                        Será registrado <strong className="text-label font-semibold">{formatCurrencyBRL(netValue)}</strong>{' '}
+                        · <span className="text-tint-text font-semibold">+{calculatedPoints.toLocaleString('pt-BR')} pts</span>
+                      </span>
+                    )
                   ) : undefined
                 }
               >
@@ -622,6 +651,34 @@ export const LeoCounterView: React.FC<LeoCounterViewProps> = ({
                     className="tabular-nums font-semibold"
                     required
                   />
+                </div>
+              </FieldRow>
+
+              <FieldRow label="Pagamento" align="start">
+                <div className="flex flex-wrap gap-1.5 py-2" role="radiogroup" aria-label="Forma de pagamento">
+                  {PAYMENT_METHODS.map((m) => {
+                    const active = m.id === paymentMethod;
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        onClick={() => setPaymentMethod(m.id)}
+                        className={cx(
+                          'pressable h-7 px-2.5 rounded-full type-footnote font-medium',
+                          active ? 'bg-tint text-on-tint font-semibold' : 'bg-fill/12 text-label'
+                        )}
+                      >
+                        {m.label}
+                        {m.rate > 0 && (
+                          <span className={cx('ml-1 text-[0.7rem]', active ? 'opacity-80' : 'text-label-2')}>
+                            {m.rate.toLocaleString('pt-BR')}%
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
                 </div>
               </FieldRow>
 
